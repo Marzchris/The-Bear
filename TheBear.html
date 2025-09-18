@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BearWatch – Trail Bear Sightings</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { margin:0; font-family: Arial, sans-serif; background:#0b0b0c; color:#f5f5f5; }
+    header { padding:1rem; background:#121214; border-bottom:1px solid #27272a; position:sticky; top:0; z-index:10; }
+    .brand { font-size:1.3rem; font-weight:bold; }
+    .container { max-width:1100px; margin:auto; padding:1rem; }
+    h1 { font-size:2rem; margin-bottom:.5rem; }
+    p, .help { color:#b4b4b8; }
+
+    /* Map + layout */
+    .map { height:60vh; border-radius:.75rem; overflow:hidden; border:2px solid #27272a; margin:1rem 0; }
+    .controls { display:grid; gap:.6rem; grid-template-columns: 1fr 1fr; }
+    .controls label { display:block; font-size:.9rem; color:#ddd; margin-bottom:.25rem; }
+    .controls input, .controls select { width:100%; padding:.5rem .6rem; border-radius:.5rem; border:1px solid #27272a; background:#0f0f11; color:#f5f5f5; }
+
+    /* Form */
+    form { display:grid; gap:.75rem; background:#121214; padding:1rem; border-radius:.75rem; border:1px solid #27272a; }
+    label { font-size:.9rem; color:#ddd; }
+    input, select, textarea { width:100%; padding:.6rem; border-radius:.5rem; border:1px solid #27272a; background:#0f0f11; color:#f5f5f5; }
+    button { padding:.6rem 1rem; border:none; border-radius:.5rem; background:#22c55e; color:#0a0f0b; font-weight:bold; cursor:pointer; }
+    button:hover { background:#16a34a; }
+
+    /* Recent list */
+    .sightings { display:grid; gap:.6rem; }
+    .sighting { border:1px solid #27272a; border-radius:.75rem; padding:.6rem .75rem; background:#121214; }
+    .tag { display:inline-block; font-size:.75rem; padding:.15rem .45rem; border-radius:.5rem; border:1px solid #27272a; background:#0f1110; }
+    .tag.black { color:#f59e0b; }
+    .tag.grizzly { color:#ef4444; }
+    .tag.unknown { color:#60a5fa; }
+    .callout { border:1px solid #2a2a2e; background:#111114; border-radius:.75rem; padding:.75rem .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🐻 BearWatch</div>
+  </header>
+
+  <main class="container">
+    <section>
+      <h1>Stay bear-aware on the trail</h1>
+      <p>Report sightings, browse recent alerts, and check hotspots to protect yourself and fellow hikers.</p>
+    </section>
+
+    <section>
+      <h2>Map & Hotspots</h2>
+      <div class="controls">
+        <div>
+          <label for="timeWindow">Time window (hours)</label>
+          <input id="timeWindow" type="number" min="1" value="72" />
+        </div>
+        <div>
+          <label for="bearTypeFilter">Bear type</label>
+          <select id="bearTypeFilter">
+            <option value="all">All</option>
+            <option value="black">Black</option>
+            <option value="grizzly">Grizzly</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </div>
+      </div>
+      <div id="map" class="map" aria-label="Interactive map of bear sightings"></div>
+      <p class="help" id="countHelp">Showing 0 reports.</p>
+    </section>
+
+    <section>
+      <h2>Report a Sighting</h2>
+      <form id="reportForm">
+        <div>
+          <label for="trail">Trail name</label>
+          <input id="trail" name="trail" type="text" placeholder="e.g., Bear Creek Trail" required />
+        </div>
+        <div>
+          <label for="lat">Latitude</label>
+          <input id="lat" name="lat" type="number" step="0.000001" required />
+          <p class="help">Tip: Click on the map to autofill lat/lng.</p>
+        </div>
+        <div>
+          <label for="lng">Longitude</label>
+          <input id="lng" name="lng" type="number" step="0.000001" required />
+        </div>
+        <div>
+          <label for="bear">Bear type</label>
+          <select id="bear" name="bear" required>
+            <option value="" disabled selected>Choose type</option>
+            <option value="black">Black</option>
+            <option value="grizzly">Grizzly</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </div>
+        <div>
+          <label for="seen">Seen at (local time)</label>
+          <input id="seen" name="seen" type="datetime-local" />
+        </div>
+        <div>
+          <label for="notes">Notes</label>
+          <textarea id="notes" name="notes" placeholder="Behavior, distance, etc."></textarea>
+        </div>
+        <button type="submit">Submit sighting</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Recent Reports</h2>
+      <div id="recentList" class="sightings"></div>
+    </section>
+
+    <section>
+      <div class="callout">
+        <strong>Safety first:</strong> Community data can be inaccurate. Bear locations change quickly. Keep distance, carry deterrents where legal, and follow local guidance. In an emergency, call authorities.
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+  <script>
+    // --- Demo seed data
+    const seedSightings = [
+      { id:"1", lat:39.7392, lng:-105.0059, trail:"Mount Falcon East Loop", bearType:"black",   seenAt:new Date(Date.now()- 6*3600*1000).toISOString(), notes:"Bear crossed trail near mile 2."},
+      { id:"2", lat:39.7399, lng:-105.0105, trail:"Mount Falcon East Loop", bearType:"black",   seenAt:new Date(Date.now()-26*3600*1000).toISOString(), notes:"Sow with cubs."},
+      { id:"3", lat:39.7301, lng:-105.0203, trail:"Bear Creek Trail",        bearType:"grizzly", seenAt:new Date(Date.now()-50*3600*1000).toISOString(), notes:"Distant on hillside."},
+      { id:"4", lat:39.7268, lng:-105.0250, trail:"Bear Creek Trail",        bearType:"unknown", seenAt:new Date(Date.now()- 2*3600*1000).toISOString(), notes:"Heard rustling; not visual."},
+    ];
+
+    const state = {
+      all: [...seedSightings],
+      filtered: [],
+      map: null,
+      markerLayer: null,
+      heatLayer: null,
+    };
+
+    // --- Helpers
+    function hoursAgo(dateIso){
+      return (Date.now() - new Date(dateIso).getTime()) / 3600000;
+    }
+
+    function filterSightings(){
+      const hours = Math.max(1, parseInt(document.getElementById('timeWindow').value || '72'));
+      const type = document.getElementById('bearTypeFilter').value;
+      state.filtered = state.all.filter(s=> hoursAgo(s.seenAt) <= hours && (type==='all' || s.bearType===type));
+      document.getElementById('countHelp').textContent = `Showing ${state.filtered.length} reports.`;
+    }
+
+    function computeHeatPoints(points){
+      // Weight newer reports higher (decay ~2 days)
+      return points.map(p=>{
+        const ageH = Math.max(0.1, hoursAgo(p.seenAt));
+        const weight = Math.max(0.3, Math.min(1, Math.exp(-ageH/48)));
+        return [p.lat, p.lng, weight];
+      });
+    }
+
+    function renderMarkers(){
+      if(state.markerLayer){ state.markerLayer.remove(); }
+      const group = L.layerGroup();
+      state.filtered.forEach(s=>{
+        const color = s.bearType==='grizzly' ? '#ef4444' : s.bearType==='black' ? '#f59e0b' : '#60a5fa';
+        const m = L.circleMarker([s.lat,s.lng], {radius:8, color, weight:2, fillOpacity:.35});
+        m.bindPopup(`
+          <strong>${s.trail}</strong><br/>
+          Bear: <b>${s.bearType}</b><br/>
+          Seen: ${new Date(s.seenAt).toLocaleString()}<br/>
+          ${s.notes ? `Notes: ${s.notes}` : ''}
+        `);
+        group.addLayer(m);
+      });
+      group.addTo(state.map);
+      state.markerLayer = group;
+    }
+
+    function renderHeat(){
+      if(state.heatLayer){ state.heatLayer.remove(); }
+      const pts = computeHeatPoints(state.filtered);
+      state.heatLayer = L.heatLayer(pts, { radius:25, blur:18, maxZoom:15 });
+      state.heatLayer.addTo(state.map);
+    }
+
+    function renderList(){
+      const root = document.getElementById('recentList');
+      root.innerHTML = '';
+      state.filtered
+        .slice().sort((a,b)=> new Date(b.seenAt)-new Date(a.seenAt))
+        .forEach(s=>{
+          const div = document.createElement('div');
+          div.className = 'sighting';
+          div.innerHTML = `
+            <div><span class="tag ${s.bearType}">${s.bearType}</span> • ${s.trail}</div>
+            <div class="help">Seen: ${new Date(s.seenAt).toLocaleString()} • ${s.notes ? '“'+s.notes+'”' : ''}</div>
+          `;
+          root.appendChild(div);
+        });
+    }
+
+    function fitToData(){
+      if(!state.filtered.length) return;
+      const bounds = L.latLngBounds(state.filtered.map(s=>[s.lat,s.lng])).pad(0.2);
+      state.map.fitBounds(bounds);
+    }
+
+    function rerender(){
+      filterSightings();
+      renderMarkers();
+      renderHeat();
+      renderList();
+      fitToData();
+    }
+
+    // --- Map init
+    function initMap(){
+      state.map = L.map('map');
+      state.map.setView([39.7392, -104.9903], 12); // Denver default
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(state.map);
+
+      // Click map to fill form coords
+      state.map.on('click', (e)=>{
+        document.getElementById('lat').value = e.latlng.lat.toFixed(6);
+        document.getElementById('lng').value = e.latlng.lng.toFixed(6);
+      });
+    }
+
+    // --- Form handling (client-only)
+    function initForm(){
+      const form = document.getElementById('reportForm');
+      form.addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const trail = document.getElementById('trail').value.trim();
+        const lat = parseFloat(document.getElementById('lat').value);
+        const lng = parseFloat(document.getElementById('lng').value);
+        const bearType = document.getElementById('bear').value;
+        const seenVal = document.getElementById('seen').value; // may be ''
+        const notes = document.getElementById('notes').value.trim();
+
+        if(!trail || isNaN(lat) || isNaN(lng) || !bearType){
+          alert('Please complete trail, coordinates, and bear type.');
+          return;
+        }
+
+        const seenAt = seenVal ? new Date(seenVal).toISOString() : new Date().toISOString();
+        const newItem = { id:String(Date.now()), trail, lat, lng, bearType, seenAt, notes };
+        state.all.unshift(newItem);
+        rerender();
+
+        form.reset();
+      });
+    }
+
+    // --- Filters
+    function initFilters(){
+      document.getElementById('timeWindow').addEventListener('change', rerender);
+      document.getElementById('bearTypeFilter').addEventListener('change', rerender);
+    }
+
+    // --- Boot
+    initMap();
+    initForm();
+    initFilters();
+    rerender();
+  </script>
+</body>
+</html>
